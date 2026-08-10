@@ -7,6 +7,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from src.ros2_compat import CompatNode
+
 
 def free_port() -> int:
     """Return an available TCP port bound on the loopback interface."""
@@ -29,3 +31,14 @@ def test_register_config_has_six_contiguous_registers() -> None:
     """The supplied register map exposes one contiguous FC03 block."""
     payload = json.loads(Path("config/plc_registers.json").read_text(encoding="utf-8"))
     assert [item["address"] for item in payload["registers"]] == list(range(6))
+
+
+async def test_compat_node_delivers_json_payload() -> None:
+    """A native node dispatches published JSON strings to its subscriber."""
+    node = CompatNode("test")
+    received: list[str] = []
+    node.create_subscription("/amr/telemetry", received.append)
+    node.create_publisher("/amr/telemetry")('{"seq": 1}')
+    await asyncio.sleep(0)
+    assert received == ['{"seq": 1}']
+    node.shutdown()
