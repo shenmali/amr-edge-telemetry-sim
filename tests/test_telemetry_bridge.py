@@ -13,6 +13,7 @@ from src.plc_server import PlcSimulator
 from src.ros2_compat import CompatNode
 from src.ros2_telemetry_node import TelemetryBridge
 from src.safety_monitor import SafetyMonitor
+from main import async_main, parse_args
 
 
 def free_port() -> int:
@@ -309,3 +310,10 @@ async def test_reaction_time_starts_when_obstacle_is_detected(monkeypatch: objec
         assert monitor.last_reaction_ms >= 20
     finally:
         monitor.node.shutdown()
+
+
+async def test_headless_run_exits_with_summary(capsys: object) -> None:
+    """A bounded headless session emits telemetry and exits successfully."""
+    args = parse_args(["--headless", "--duration", "0.2", "--seed", "11"])
+    assert await async_main(args) == 0
+    assert '"link"' in capsys.readouterr().out
