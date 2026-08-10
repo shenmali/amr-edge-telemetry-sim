@@ -166,14 +166,21 @@ async def test_telemetry_json_schema_valid() -> None:
         await stop_pair(bridge, plc)
 
 
-async def test_write_setpoint_clamps_out_of_range() -> None:
-    """An oversized velocity command is clamped to the configured maximum."""
+async def test_write_setpoint_clamps_out_of_range(monkeypatch: object) -> None:
+    """An oversized command reaches the bridge FC06 boundary as the maximum."""
     bridge, plc = await started_bridge(seed=7)
     command_node = CompatNode("command-source")
+    writes: list[tuple[int, int]] = []
+
+    def capture_write(address: int, value: int) -> bool:
+        writes.append((address, value))
+        return True
+
+    monkeypatch.setattr(bridge._client, "write_single_register", capture_write)
     try:
         command_node.create_publisher("/amr/cmd_vel")('{"target_mm_s": 9999}')
-        await wait_for(lambda: plc.read_register("velocity_setpoint_mm_s") == 2000)
-        assert plc.read_register("velocity_setpoint_mm_s") == 2000
+        await wait_for(lambda: bool(writes))
+        assert writes == [(4, 2000)]
     finally:
         command_node.shutdown()
         await stop_pair(bridge, plc)

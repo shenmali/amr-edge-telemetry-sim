@@ -3,7 +3,9 @@
 ## Delivered
 
 - Added `test_write_setpoint_clamps_out_of_range`, which publishes a real
-  `9999` command through `CompatNode` and verifies the PLC setpoint is `2000`.
+  `9999` command through `CompatNode`, spies on the bridge's FC06 client
+  boundary, and verifies it writes `(4, 2000)` before any PLC tick can clamp
+  the server-side register.
 - Added `test_bridge_survives_server_dropout`, which verifies `OFFLINE` after
   a real PLC stop, `ONLINE` after restart, continuing bridge polling, and
   preservation of the existing DataBank setpoint (`777`).
