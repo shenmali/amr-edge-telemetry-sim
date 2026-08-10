@@ -11,6 +11,7 @@ from pyModbusTCP.client import ModbusClient
 
 from src.plc_server import PlcSimulator
 from src.ros2_compat import CompatNode
+from src.ros2_telemetry_node import TelemetryBridge
 
 
 def free_port() -> int:
@@ -108,3 +109,57 @@ async def test_subscriber_shutdown_stops_its_queued_messages() -> None:
     await asyncio.sleep(0)
     assert received == ['{"seq": 1}']
     publisher_node.shutdown()
+
+
+async def started_bridge(seed: int) -> tuple[TelemetryBridge, PlcSimulator]:
+    """Start a PLC and its telemetry bridge on an isolated loopback port."""
+    plc = PlcSimulator(
+        "127.0.0.1", free_port(), Path("config/plc_registers.json"), seed, "calm"
+    )
+    plc.start()
+    bridge = TelemetryBridge(
+        "127.0.0.1", plc.port, Path("config/plc_registers.json"), CompatNode("bridge")
+    )
+    bridge.start()
+    return bridge, plc
+
+
+async def stop_pair(bridge: TelemetryBridge, plc: PlcSimulator) -> None:
+    """Release bridge and PLC resources after an integration test."""
+    await bridge.stop()
+    plc.stop()
+
+
+async def test_block_read_roundtrip() -> None:
+    """The bridge reads the configured FC03 block from a real PLC endpoint."""
+    bridge, plc = await started_bridge(seed=7)
+    try:
+        await wait_for(lambda: bridge.latest is not None)
+        assert bridge.latest is not None
+        assert bridge.latest.velocity_mm_s >= 0
+    finally:
+        await stop_pair(bridge, plc)
+
+
+async def test_telemetry_json_schema_valid() -> None:
+    """Published telemetry has the stable public JSON schema and number types."""
+    bridge, plc = await started_bridge(seed=7)
+    try:
+        await wait_for(lambda: bridge.latest_json is not None)
+        assert bridge.latest_json is not None
+        payload = json.loads(bridge.latest_json)
+        assert set(payload) == {
+            "seq",
+            "ts",
+            "velocity_mm_s",
+            "battery_pct",
+            "obstacle_cm",
+            "estop",
+            "heartbeat",
+            "latency_ms",
+            "link",
+        }
+        assert isinstance(payload["seq"], int)
+        assert isinstance(payload["latency_ms"], float)
+    finally:
+        await stop_pair(bridge, plc)
