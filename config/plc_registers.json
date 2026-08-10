@@ -1,61 +1,30 @@
 {
   "modbus": {
     "host": "127.0.0.1",
-    "port": 5020
+    "port": 5020,
+    "unit_id": 1,
+    "block_read": { "start": 0, "count": 6 }
   },
-  "poll": {
-    "rate_hz": 20,
-    "heartbeat_stale_ms": 500,
-    "reconnect_initial_s": 0.5,
-    "reconnect_max_s": 8.0
-  },
-  "safety": {
-    "rate_hz": 200,
-    "trip_distance_cm": 50,
-    "clear_distance_cm": 80
-  },
+  "poll": { "bridge_hz": 20, "safety_hz": 200, "server_tick_ms": 50 },
+  "safety": { "trip_below_cm": 50, "clear_above_cm": 80 },
   "registers": [
-    {
-      "name": "velocity_mm_s",
-      "address": 0,
-      "initial": 0,
-      "minimum": 0,
-      "maximum": 2000
-    },
-    {
-      "name": "battery_pct",
-      "address": 1,
-      "initial": 87,
-      "minimum": 0,
-      "maximum": 100
-    },
-    {
-      "name": "obstacle_distance_cm",
-      "address": 2,
-      "initial": 350,
-      "minimum": 0,
-      "maximum": 500
-    },
-    {
-      "name": "estop",
-      "address": 3,
-      "initial": 0,
-      "minimum": 0,
-      "maximum": 1
-    },
-    {
-      "name": "velocity_setpoint_mm_s",
-      "address": 4,
-      "initial": 0,
-      "minimum": 0,
-      "maximum": 2000
-    },
-    {
-      "name": "heartbeat",
-      "address": 5,
-      "initial": 0,
-      "minimum": 0,
-      "maximum": 65535
-    }
+    { "address": 0, "name": "velocity_actual_mm_s", "unit": "mm/s", "access": "R",
+      "min": 0, "max": 2000, "initial": 0,
+      "description": "Actual AMR velocity. Server ramps toward setpoint at max 300 mm/s^2; forced to 0 while E-stop is latched." },
+    { "address": 1, "name": "battery_pct", "unit": "%", "access": "R",
+      "min": 0, "max": 100, "initial": 87,
+      "description": "State of charge. Drains proportional to |velocity| (~1%/min at 2000 mm/s); gaussian noise sigma=0.2." },
+    { "address": 2, "name": "obstacle_distance_cm", "unit": "cm", "access": "R",
+      "min": 0, "max": 500, "initial": 350,
+      "description": "Nearest obstacle, driven by the scenario engine + gaussian noise sigma=4." },
+    { "address": 3, "name": "emergency_stop_flag", "unit": "bool", "access": "RW",
+      "min": 0, "max": 1, "initial": 0,
+      "description": "1 = latched E-stop. Written by safety monitor or operator; cleared ONLY via explicit operator reset." },
+    { "address": 4, "name": "velocity_setpoint_mm_s", "unit": "mm/s", "access": "RW",
+      "min": 0, "max": 2000, "initial": 0,
+      "description": "Commanded velocity, written by the bridge from /amr/cmd_vel (clamped to range)." },
+    { "address": 5, "name": "heartbeat", "unit": "count", "access": "R",
+      "min": 0, "max": 65535, "initial": 0,
+      "description": "Incremented by the PLC server every 50 ms tick, wraps at 65535. Used by the bridge for link-health detection." }
   ]
 }
