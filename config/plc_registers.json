@@ -1,0 +1,61 @@
+{
+  "modbus": {
+    "host": "127.0.0.1",
+    "port": 5020
+  },
+  "poll": {
+    "rate_hz": 20,
+    "heartbeat_stale_ms": 500,
+    "reconnect_initial_s": 0.5,
+    "reconnect_max_s": 8.0
+  },
+  "safety": {
+    "rate_hz": 200,
+    "trip_distance_cm": 50,
+    "clear_distance_cm": 80
+  },
+  "registers": [
+    {
+      "name": "velocity_mm_s",
+      "address": 0,
+      "initial": 0,
+      "minimum": 0,
+      "maximum": 2000
+    },
+    {
+      "name": "battery_pct",
+      "address": 1,
+      "initial": 87,
+      "minimum": 0,
+      "maximum": 100
+    },
+    {
+      "name": "obstacle_distance_cm",
+      "address": 2,
+      "initial": 350,
+      "minimum": 0,
+      "maximum": 500
+    },
+    {
+      "name": "estop",
+      "address": 3,
+      "initial": 0,
+      "minimum": 0,
+      "maximum": 1
+    },
+    {
+      "name": "velocity_setpoint_mm_s",
+      "address": 4,
+      "initial": 0,
+      "minimum": 0,
+      "maximum": 2000
+    },
+    {
+      "name": "heartbeat",
+      "address": 5,
+      "initial": 0,
+      "minimum": 0,
+      "maximum": 65535
+    }
+  ]
+}

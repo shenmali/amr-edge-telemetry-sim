@@ -1,0 +1,31 @@
+"""Integration tests and shared helpers for the telemetry simulator."""
+
+import asyncio
+import json
+import socket
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+
+def free_port() -> int:
+    """Return an available TCP port bound on the loopback interface."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        return int(listener.getsockname()[1])
+
+
+async def wait_for(predicate: Callable[[], bool], timeout_s: float = 2.0) -> None:
+    """Wait until a predicate succeeds or raise after the timeout."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("condition was not met before timeout")
+
+
+def test_register_config_has_six_contiguous_registers() -> None:
+    """The supplied register map exposes one contiguous FC03 block."""
+    payload = json.loads(Path("config/plc_registers.json").read_text(encoding="utf-8"))
+    assert [item["address"] for item in payload["registers"]] == list(range(6))
