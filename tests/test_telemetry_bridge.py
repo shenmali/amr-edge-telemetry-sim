@@ -12,6 +12,7 @@ from pyModbusTCP.client import ModbusClient
 from src.plc_server import PlcSimulator
 from src.ros2_compat import CompatNode
 from src.ros2_telemetry_node import TelemetryBridge
+from src.safety_monitor import SafetyMonitor
 
 
 def free_port() -> int:
@@ -163,3 +164,55 @@ async def test_telemetry_json_schema_valid() -> None:
         assert isinstance(payload["latency_ms"], float)
     finally:
         await stop_pair(bridge, plc)
+
+
+async def started_safety_pair() -> tuple[PlcSimulator, SafetyMonitor, ModbusClient]:
+    """Start isolated real PLC, monitor, and inspection-client instances."""
+    plc = PlcSimulator(
+        "127.0.0.1", free_port(), Path("config/plc_registers.json"), 42, "calm"
+    )
+    client = ModbusClient(host="127.0.0.1", port=plc.port, auto_open=True)
+    plc.start()
+    monitor = SafetyMonitor(
+        "127.0.0.1", plc.port, Path("config/plc_registers.json"), CompatNode("safety")
+    )
+    monitor.start()
+    return plc, monitor, client
+
+
+async def stop_safety_pair(
+    plc: PlcSimulator, monitor: SafetyMonitor, client: ModbusClient
+) -> None:
+    """Release all resources owned by a safety-monitor integration test."""
+    await monitor.stop()
+    client.close()
+    plc.stop()
+
+
+async def test_estop_trips_below_50cm() -> None:
+    """A sub-50 cm obstacle causes an FC06 E-stop within the reaction budget."""
+    plc, monitor, client = await started_safety_pair()
+    try:
+        plc.inject_obstacle(30)
+        await wait_for(lambda: client.read_holding_registers(3, 1) == [1])
+        await wait_for(lambda: monitor.last_reaction_ms is not None)
+        assert monitor.last_reaction_ms is not None
+        assert monitor.last_reaction_ms < 50
+        print(f"safety reaction: {monitor.last_reaction_ms:.3f} ms")
+    finally:
+        await stop_safety_pair(plc, monitor, client)
+
+
+async def test_estop_latches_until_reset() -> None:
+    """E-stop remains latched after clearance until an operator requests reset."""
+    plc, monitor, client = await started_safety_pair()
+    try:
+        plc.inject_obstacle(30)
+        await wait_for(lambda: client.read_holding_registers(3, 1) == [1])
+        plc.inject_obstacle(90)
+        await asyncio.sleep(0.03)
+        assert client.read_holding_registers(3, 1) == [1]
+        assert monitor.request_operator_reset()
+        await wait_for(lambda: client.read_holding_registers(3, 1) == [0])
+    finally:
+        await stop_safety_pair(plc, monitor, client)
