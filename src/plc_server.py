@@ -205,8 +205,14 @@ class PlcSimulator:
 
     def _tick(self, tick_seconds: float) -> None:
         estop_register = self.read_register("emergency_stop_flag")
+        obstacle_distance = self.read_register("obstacle_distance_cm")
         if estop_register:
             self._estop_latched = True
+        elif (
+            self._estop_latched
+            and obstacle_distance > self.config.safety_clear_above_cm
+        ):
+            self._estop_latched = False
         if self._estop_latched:
             self._write_named("emergency_stop_flag", 1)
             self._write_named("velocity_actual_mm_s", 0)

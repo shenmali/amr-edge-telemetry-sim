@@ -118,13 +118,15 @@ class SafetyMonitor:
     async def _poll_once(self) -> None:
         """Read safety registers and enforce the latched E-stop state."""
         obstacle = await self._read_register(self._obstacle_address)
+        detected_at = time.monotonic() if obstacle < self._trip_below_cm else None
         estop = bool(await self._read_register(self._estop_address))
 
         if obstacle < self._trip_below_cm:
             self._latched = True
             self._reset_requested = False
             if not estop:
-                await self._trip(obstacle)
+                assert detected_at is not None
+                await self._trip(obstacle, detected_at)
             return
 
         if not self._latched:
@@ -142,9 +144,8 @@ class SafetyMonitor:
         if not estop:
             await self._write_estop(1)
 
-    async def _trip(self, obstacle_cm: int) -> None:
+    async def _trip(self, obstacle_cm: int, detected_at: float) -> None:
         """Write and record one obstacle-triggered FC06 E-stop action."""
-        detected_at = time.monotonic()
         await self._write_estop(1)
         reaction_ms = (time.monotonic() - detected_at) * 1000
         self.last_reaction_ms = reaction_ms

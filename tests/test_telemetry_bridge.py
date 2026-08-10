@@ -209,10 +209,45 @@ async def test_estop_latches_until_reset() -> None:
     try:
         plc.inject_obstacle(30)
         await wait_for(lambda: client.read_holding_registers(3, 1) == [1])
+        await asyncio.sleep(0.11)
         plc.inject_obstacle(90)
         await asyncio.sleep(0.03)
         assert client.read_holding_registers(3, 1) == [1]
         assert monitor.request_operator_reset()
         await wait_for(lambda: client.read_holding_registers(3, 1) == [0])
+        await asyncio.sleep(0.11)
+        assert client.read_holding_registers(3, 1) == [0]
     finally:
         await stop_safety_pair(plc, monitor, client)
+
+
+async def test_reaction_time_starts_when_obstacle_is_detected(monkeypatch: object) -> None:
+    """Reaction timing includes the E-stop read after obstacle detection.
+
+    A controlled delay is unavoidable here because localhost Modbus reads are
+    too fast to distinguish whether the timer starts before or after the second
+    register read.
+    """
+    monitor = SafetyMonitor(
+        "127.0.0.1", free_port(), Path("config/plc_registers.json"), CompatNode("timing")
+    )
+
+    async def delayed_read(address: int) -> int:
+        if address == monitor._obstacle_address:
+            return 30
+        assert address == monitor._estop_address
+        await asyncio.sleep(0.02)
+        return 0
+
+    async def delayed_write(value: int) -> None:
+        assert value == 1
+        await asyncio.sleep(0.005)
+
+    monkeypatch.setattr(monitor, "_read_register", delayed_read)
+    monkeypatch.setattr(monitor, "_write_estop", delayed_write)
+    try:
+        await monitor._poll_once()
+        assert monitor.last_reaction_ms is not None
+        assert monitor.last_reaction_ms >= 20
+    finally:
+        monitor.node.shutdown()
