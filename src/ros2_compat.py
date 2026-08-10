@@ -26,6 +26,11 @@ TimerCallback: TypeAlias = Callable[[], None]
 class NodeAPI(ABC):
     """The small node interface shared by ROS 2 and native runtimes."""
 
+    @property
+    @abstractmethod
+    def runtime(self) -> str:
+        """Return the active node implementation name for status displays."""
+
     @abstractmethod
     def create_publisher(self, topic: str) -> Publisher:
         """Create a publisher that sends JSON string payloads to ``topic``.
@@ -60,6 +65,10 @@ class NodeAPI(ABC):
         """Run the node event loop until the runtime is stopped."""
 
     @abstractmethod
+    def spin_once(self) -> None:
+        """Service ready callbacks without blocking the asyncio event loop."""
+
+    @abstractmethod
     def shutdown(self) -> None:
         """Release node resources and stop scheduled work."""
 
@@ -90,6 +99,11 @@ class CompatNode(NodeAPI):
         self._pending_timers: list[tuple[float, TimerCallback]] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._shutdown = False
+
+    @property
+    def runtime(self) -> str:
+        """Identify the native asyncio compatibility runtime."""
+        return "compat"
 
     def create_publisher(self, topic: str) -> Publisher:
         """Create a publisher that enqueues JSON strings for topic subscribers.
@@ -148,6 +162,10 @@ class CompatNode(NodeAPI):
                 task.add_done_callback(self._tasks.discard)
             self._pending_timers.clear()
             loop.run_forever()
+
+    def spin_once(self) -> None:
+        """Compatibility callbacks are already scheduled on the asyncio loop."""
+        return None
 
     def shutdown(self) -> None:
         """Cancel pending work and unregister this node's subscriptions."""
@@ -208,6 +226,11 @@ class _RclpyNode(NodeAPI):
             rclpy.init(args=None)
         self._node = rclpy.create_node(name)
 
+    @property
+    def runtime(self) -> str:
+        """Identify the native ROS 2 runtime."""
+        return "rclpy"
+
     def create_publisher(self, topic: str) -> Publisher:
         """Create a ROS publisher encoding JSON in ``String.data``.
 
@@ -251,6 +274,12 @@ class _RclpyNode(NodeAPI):
         if rclpy is None:
             raise RuntimeError("rclpy is not available")
         rclpy.spin(self._node)
+
+    def spin_once(self) -> None:
+        """Dispatch ready ROS callbacks without holding the asyncio loop."""
+        if rclpy is None:
+            raise RuntimeError("rclpy is not available")
+        rclpy.spin_once(self._node, timeout_sec=0.0)
 
     def shutdown(self) -> None:
         """Destroy the ROS node and its context when owned by this adapter."""

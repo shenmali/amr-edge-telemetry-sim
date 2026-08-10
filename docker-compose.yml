@@ -1,0 +1,7 @@
+services:
+  telemetry-sim:
+    build: .
+    ports:
+      - "5020:5020"
+    stdin_open: true
+    tty: true

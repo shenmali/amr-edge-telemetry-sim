@@ -127,6 +127,7 @@ async def _run_session(
     next_refresh_at = started_at
     command_target = 0
     while not stopped.is_set():
+        _spin_nodes(bridge.node, safety.node, dashboard.node)
         now = time.monotonic()
         if args.duration is not None and now - started_at >= args.duration:
             stopped.set()
@@ -146,6 +147,12 @@ async def _run_session(
         await asyncio.sleep(0.02)
 
 
+def _spin_nodes(*nodes: NodeAPI) -> None:
+    """Service ready bus callbacks while retaining asyncio as the main loop."""
+    for node in nodes:
+        node.spin_once()
+
+
 class Dashboard:
     """Small Rich dashboard and command publisher used by the orchestrator."""
 
@@ -162,6 +169,11 @@ class Dashboard:
         )
         self._active = False
 
+    @property
+    def node(self) -> NodeAPI:
+        """Expose the dashboard node for the orchestrator's executor service."""
+        return self._node
+
     def start(self, *, headless: bool) -> None:
         """Start Live rendering unless the caller requested machine-readable output."""
         if not headless:
@@ -175,8 +187,7 @@ class Dashboard:
         if not self._active:
             return
         telemetry = bridge.latest
-        clock = time.strftime("%H:%M:%S")
-        header = f"MOVU edge telemetry | {clock} | uptime {uptime_s:.1f}s"
+        header = self._header(uptime_s)
         connection = (
             f"state: {bridge.link_state.value}\npackets: {bridge.stats.packets}\n"
             f"reconnects: {bridge.stats.reconnects}"
@@ -202,6 +213,14 @@ class Dashboard:
             self._live.stop()
             self._active = False
         self._node.shutdown()
+
+    def _header(self, uptime_s: float) -> str:
+        """Return the generic dashboard heading with the selected runtime."""
+        clock = time.strftime("%H:%M:%S")
+        return (
+            "Edge telemetry simulator "
+            f"| runtime: {self._node.runtime} | {clock} | uptime {uptime_s:.1f}s"
+        )
 
     @staticmethod
     def _reaction_text(reaction_ms: float | None) -> str:

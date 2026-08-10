@@ -13,7 +13,8 @@ from src.plc_server import PlcSimulator
 from src.ros2_compat import CompatNode
 from src.ros2_telemetry_node import TelemetryBridge
 from src.safety_monitor import SafetyMonitor
-from main import async_main, parse_args
+import main
+from main import Dashboard, async_main, parse_args
 
 
 def free_port() -> int:
@@ -317,3 +318,71 @@ async def test_headless_run_exits_with_summary(capsys: object) -> None:
     args = parse_args(["--headless", "--duration", "0.2", "--seed", "11"])
     assert await async_main(args) == 0
     assert '"link"' in capsys.readouterr().out
+
+
+def test_dashboard_header_identifies_the_active_runtime() -> None:
+    """The interactive header makes the selected node runtime visible."""
+    dashboard = Dashboard(CompatNode("header"), refresh_hz=10, no_color=True)
+    try:
+        assert "runtime: compat" in dashboard._header(1.2)
+    finally:
+        dashboard.stop()
+
+
+async def test_async_session_services_every_node_without_blocking(monkeypatch: object) -> None:
+    """The asyncio orchestrator repeatedly services each node's queued work."""
+    nodes: list[RecordingNode] = []
+
+    def create_recording_node(name: str) -> "RecordingNode":
+        node = RecordingNode(name)
+        nodes.append(node)
+        return node
+
+    monkeypatch.setattr(main, "create_node", create_recording_node)
+    args = parse_args(["--headless", "--duration", "0.08", "--seed", "11"])
+
+    assert await async_main(args) == 0
+    assert len(nodes) == 3
+    assert all(node.spin_count > 0 for node in nodes)
+
+
+class RecordingNode:
+    """Minimal node that records nonblocking executor service requests."""
+
+    runtime = "rclpy"
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.spin_count = 0
+
+    def create_publisher(self, topic: str) -> Callable[[str], None]:
+        return lambda payload: None
+
+    def create_subscription(self, topic: str, callback: Callable[[str], None]) -> None:
+        return None
+
+    def create_timer(self, period_s: float, callback: Callable[[], None]) -> None:
+        return None
+
+    def spin_once(self) -> None:
+        self.spin_count += 1
+
+    def spin(self) -> None:
+        return None
+
+    def shutdown(self) -> None:
+        return None
+
+
+def test_delivery_assets_exist() -> None:
+    """Portable launch, container, CI, and portfolio assets are delivered."""
+    required = [
+        "run_sim.bat",
+        "run_sim.ps1",
+        "Dockerfile",
+        "docker/entrypoint.sh",
+        "docker-compose.yml",
+        ".github/workflows/ci.yml",
+        "README.md",
+    ]
+    assert all(Path(path).is_file() for path in required)
