@@ -386,3 +386,12 @@ def test_delivery_assets_exist() -> None:
         "README.md",
     ]
     assert all(Path(path).is_file() for path in required)
+
+
+def test_entrypoint_sources_ros_before_enabling_nounset() -> None:
+    """ROS setup can reference optional variables while it is being sourced."""
+    lines = Path("docker/entrypoint.sh").read_text(encoding="utf-8").splitlines()
+    source_index = lines.index("source /opt/ros/humble/setup.bash")
+    nounset_index = lines.index("set -u")
+
+    assert source_index < nounset_index
