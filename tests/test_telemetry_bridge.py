@@ -42,3 +42,30 @@ async def test_compat_node_delivers_json_payload() -> None:
     await asyncio.sleep(0)
     assert received == ['{"seq": 1}']
     node.shutdown()
+
+
+def test_compat_node_allows_timer_setup_before_spin() -> None:
+    """Timer registration does not require an already-running event loop."""
+    node = CompatNode("timer-setup")
+    node.create_timer(1.0, lambda: None)
+    node.shutdown()
+
+
+async def test_subscriber_shutdown_stops_its_queued_messages() -> None:
+    """A subscriber shutdown during delivery prevents a later queued callback."""
+    publisher_node = CompatNode("publisher")
+    subscriber_node = CompatNode("subscriber")
+    received: list[str] = []
+
+    def receive(payload: str) -> None:
+        received.append(payload)
+        subscriber_node.shutdown()
+
+    subscriber_node.create_subscription("/amr/telemetry", receive)
+    publish = publisher_node.create_publisher("/amr/telemetry")
+    publish('{"seq": 1}')
+    publish('{"seq": 2}')
+
+    await asyncio.sleep(0)
+    assert received == ['{"seq": 1}']
+    publisher_node.shutdown()

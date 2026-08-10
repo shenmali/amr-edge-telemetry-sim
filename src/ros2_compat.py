@@ -70,6 +70,7 @@ class _Subscription:
 
     callback: SubscriptionCallback
     queue: asyncio.Queue[str]
+    active: bool = True
 
 
 _TOPIC_REGISTRY: dict[str, list[_Subscription]] = defaultdict(list)
@@ -86,6 +87,7 @@ class CompatNode(NodeAPI):
         """
         self.name = name
         self._subscriptions: list[tuple[str, _Subscription]] = []
+        self._pending_timers: list[tuple[float, TimerCallback]] = []
         self._tasks: set[asyncio.Task[None]] = set()
         self._shutdown = False
 
@@ -129,12 +131,22 @@ class CompatNode(NodeAPI):
         """
         if period_s <= 0:
             raise ValueError("timer period must be greater than zero")
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            self._pending_timers.append((period_s, callback))
+            return
         self._schedule(self._run_timer(period_s, callback))
 
     def spin(self) -> None:
         """Run the current asyncio loop until stopped when it is not running."""
         loop = asyncio.get_event_loop()
         if not loop.is_running():
+            for period_s, callback in self._pending_timers:
+                task = loop.create_task(self._run_timer(period_s, callback))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+            self._pending_timers.clear()
             loop.run_forever()
 
     def shutdown(self) -> None:
@@ -143,10 +155,12 @@ class CompatNode(NodeAPI):
             return
         self._shutdown = True
         for topic, subscription in self._subscriptions:
+            subscription.active = False
             _TOPIC_REGISTRY[topic].remove(subscription)
             if not _TOPIC_REGISTRY[topic]:
                 del _TOPIC_REGISTRY[topic]
         self._subscriptions.clear()
+        self._pending_timers.clear()
         for task in tuple(self._tasks):
             task.cancel()
 
@@ -159,7 +173,7 @@ class CompatNode(NodeAPI):
     async def _dispatch(self, subscription: _Subscription) -> None:
         """Deliver queued messages while preserving queue ownership."""
         try:
-            while not subscription.queue.empty() and not self._shutdown:
+            while not subscription.queue.empty() and subscription.active:
                 subscription.callback(subscription.queue.get_nowait())
         except asyncio.CancelledError:
             raise
