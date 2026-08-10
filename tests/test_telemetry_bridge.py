@@ -166,6 +166,57 @@ async def test_telemetry_json_schema_valid() -> None:
         await stop_pair(bridge, plc)
 
 
+async def test_write_setpoint_clamps_out_of_range() -> None:
+    """An oversized velocity command is clamped to the configured maximum."""
+    bridge, plc = await started_bridge(seed=7)
+    command_node = CompatNode("command-source")
+    try:
+        command_node.create_publisher("/amr/cmd_vel")('{"target_mm_s": 9999}')
+        await wait_for(lambda: plc.read_register("velocity_setpoint_mm_s") == 2000)
+        assert plc.read_register("velocity_setpoint_mm_s") == 2000
+    finally:
+        command_node.shutdown()
+        await stop_pair(bridge, plc)
+
+
+async def test_bridge_survives_server_dropout() -> None:
+    """The bridge reports offline, reconnects, and resumes polling after restart."""
+    bridge, plc = await started_bridge(seed=7)
+    command_node = CompatNode("dropout-command-source")
+    try:
+        await wait_for(lambda: bridge.link_state.value == "ONLINE")
+        command_node.create_publisher("/amr/cmd_vel")('{"target_mm_s": 777}')
+        await wait_for(lambda: plc.read_register("velocity_setpoint_mm_s") == 777)
+        packets_before_dropout = bridge.stats.packets
+        plc.stop()
+        await wait_for(lambda: bridge.link_state.value == "OFFLINE")
+        assert bridge._task is not None
+        assert not bridge._task.done()
+
+        plc.start()
+        await wait_for(lambda: bridge.link_state.value == "ONLINE")
+        await wait_for(lambda: bridge.stats.packets > packets_before_dropout)
+        assert plc.read_register("velocity_setpoint_mm_s") == 777
+        assert bridge._task is not None
+        assert not bridge._task.done()
+    finally:
+        command_node.shutdown()
+        await stop_pair(bridge, plc)
+
+
+async def test_heartbeat_stall_flags_degraded() -> None:
+    """A live Modbus link becomes degraded when its heartbeat stops changing."""
+    bridge, plc = await started_bridge(seed=7)
+    try:
+        await wait_for(lambda: bridge.link_state.value == "ONLINE")
+        plc.pause_heartbeat_for_test(True)
+        await wait_for(lambda: bridge.link_state.value == "DEGRADED", timeout_s=1.5)
+        assert bridge.latest is not None
+        assert bridge.latest.link == "DEGRADED"
+    finally:
+        await stop_pair(bridge, plc)
+
+
 async def started_safety_pair() -> tuple[PlcSimulator, SafetyMonitor, ModbusClient]:
     """Start isolated real PLC, monitor, and inspection-client instances."""
     plc = PlcSimulator(
