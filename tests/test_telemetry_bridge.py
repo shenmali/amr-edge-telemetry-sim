@@ -7,6 +7,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from pyModbusTCP.client import ModbusClient
+
+from src.plc_server import PlcSimulator
 from src.ros2_compat import CompatNode
 
 
@@ -31,6 +34,42 @@ def test_register_config_has_six_contiguous_registers() -> None:
     """The supplied register map exposes one contiguous FC03 block."""
     payload = json.loads(Path("config/plc_registers.json").read_text(encoding="utf-8"))
     assert [item["address"] for item in payload["registers"]] == list(range(6))
+
+
+def test_server_starts_and_initializes_registers() -> None:
+    """The PLC exposes its configured initial values through Modbus TCP."""
+    plc = PlcSimulator(
+        "127.0.0.1", free_port(), Path("config/plc_registers.json"), 42, "calm"
+    )
+    client = ModbusClient(host="127.0.0.1", port=plc.port, auto_open=True)
+    try:
+        plc.start()
+        assert client.read_holding_registers(0, 6) == [0, 87, 350, 0, 0, 0]
+    finally:
+        client.close()
+        plc.stop()
+
+
+def test_velocity_ramps_toward_setpoint() -> None:
+    """The actual velocity obeys the configured acceleration limit."""
+    plc = PlcSimulator(
+        "127.0.0.1", free_port(), Path("config/plc_registers.json"), 42, "calm"
+    )
+    client = ModbusClient(host="127.0.0.1", port=plc.port, auto_open=True)
+    try:
+        plc.start()
+        assert client.write_single_register(
+            plc.config.registers_by_name["velocity_setpoint_mm_s"].address, 600
+        )
+        time.sleep(0.25)
+        velocity = client.read_holding_registers(
+            plc.config.registers_by_name["velocity_actual_mm_s"].address, 1
+        )
+        assert velocity is not None
+        assert 45 <= velocity[0] <= 105
+    finally:
+        client.close()
+        plc.stop()
 
 
 async def test_compat_node_delivers_json_payload() -> None:
